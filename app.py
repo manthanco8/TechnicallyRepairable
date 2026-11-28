@@ -718,26 +718,58 @@ def _normalize_member3_output(raw_output: Any) -> list[dict[str, str]]:
 
 
 def get_insights_payload(df: pd.DataFrame, capabilities: dict[str, bool]) -> tuple[list[dict[str, str]], str]:
-    """Use Member 3's insights.py if available; otherwise use built-in fallback."""
+    """Adapt the dashboard DataFrame to Member 3's four-argument insights API."""
     try:
         importlib.invalidate_caches()
         insights_mod = importlib.import_module("insights")
-    except ImportError:
-        insights_mod = None
-    except Exception:
-        insights_mod = None
+        fn = getattr(insights_mod, "generate_insights", None)
+        if callable(fn):
+            status_labels = {
+                "Succeeded": "Fixed",
+                "Partial": "Repairable",
+                "Failed": "End of life",
+                "Unknown": "Unknown",
+            }
+            outcomes: dict[str, int] = {}
+            if capabilities.get("status") and "repair_status" in df:
+                for status, count in df["repair_status"].value_counts(dropna=False).items():
+                    label = status_labels.get(str(status), "Unknown")
+                    outcomes[label] = outcomes.get(label, 0) + int(count)
+            stats = {"total_records": int(len(df)), "outcomes": outcomes}
+            faults = (
+                df["problem"].dropna().astype(str).value_counts()
+                if capabilities.get("problem") and "problem" in df else None
+            )
+            barriers = None
+            if capabilities.get("barrier") and "repair_barrier" in df:
+                real = df.loc[~df["repair_barrier"].map(_is_benign_barrier), "repair_barrier"]
+                barriers = real.dropna().astype(str).value_counts()
+            category = None
+            if capabilities.get("category") and "device_category" in df:
+                categories = df["device_category"].dropna().astype(str).unique()
+                if len(categories) == 1:
+                    category = categories[0]
 
-    if insights_mod is not None:
-        for fn_name in ("generate_insights", "get_insights", "analyze_repairs", "build_insights"):
-            fn = getattr(insights_mod, fn_name, None)
-            if callable(fn):
-                try:
-                    raw = fn(df)
-                    parsed = _normalize_member3_output(raw)
-                    if parsed:
-                        return parsed, f"insights.{fn_name}()"
-                except Exception:
-                    break
+            result = fn(stats, faults, barriers, category)
+            if isinstance(result, dict) and isinstance(result.get("sections"), dict):
+                parsed: list[dict[str, str]] = []
+                headline = str(result.get("headline", "")).strip()
+                if headline:
+                    parsed.append({"title": "Summary", "detail": headline, "tone": "info"})
+                titles = result.get("section_titles", {})
+                for key, lines in result["sections"].items():
+                    if lines:
+                        parsed.append({
+                            "title": str(titles.get(key, key.replace("_", " ").title())),
+                            "detail": " ".join(str(line) for line in lines),
+                            "tone": "warning" if key == "limitations" else "info",
+                        })
+                for warning in result.get("warnings", []):
+                    parsed.append({"title": "Note", "detail": str(warning), "tone": "warning"})
+                if parsed:
+                    return parsed, "Member 3 Rule-based Insights"
+    except Exception:
+        pass
 
     return generate_fallback_insights(df, capabilities), "Built-in Fallback Engine"
 
