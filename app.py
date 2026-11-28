@@ -472,7 +472,7 @@ def _invoke_member2_fn(fn: Any) -> Any:
         return fn()
 
     first_name = required_params[0].name.lower()
-    csv_files = sorted(DATA_DIR.glob("*.csv")) if DATA_DIR.exists() else []
+    csv_files = sorted([*DATA_DIR.glob("*.csv"), *DATA_DIR.glob("*.csv.gz")]) if DATA_DIR.exists() else []
     if any(tok in first_name for tok in ("dir", "folder")):
         return fn(DATA_DIR)
     if csv_files and any(tok in first_name for tok in ("path", "file", "csv", "source")):
@@ -524,7 +524,7 @@ def load_project_dataset() -> tuple[pd.DataFrame | None, str, str | None]:
             return None, "demo", f"data_processor.py fallback triggered ({exc})."
 
     if DATA_DIR.exists():
-        csv_files = sorted(DATA_DIR.glob("*.csv"))
+        csv_files = sorted([*DATA_DIR.glob("*.csv"), *DATA_DIR.glob("*.csv.gz")])
         if csv_files:
             try:
                 df = pd.read_csv(csv_files[0], encoding="utf-8")
@@ -631,9 +631,13 @@ def generate_fallback_insights(df: pd.DataFrame, capabilities: dict[str, bool]) 
     # 4. Category repairability gap
     if capabilities["category"] and capabilities["status"] and df["device_category"].nunique() > 1:
         cat_stats = (
-            df.assign(_ok=(df["repair_status"] == "Succeeded").astype(int))
+            df.assign(
+                _ok=(df["repair_status"] == "Succeeded").astype(int),
+                _conclusive=df["repair_status"].isin(["Succeeded", "Failed"]).astype(int),
+            )
             .groupby("device_category", as_index=False)
-            .agg(count=("_ok", "size"), success_rate=("_ok", "mean"))
+            .agg(count=("_ok", "size"), fixed=("_ok", "sum"), conclusive=("_conclusive", "sum"))
+            .assign(success_rate=lambda frame: frame["fixed"].div(frame["conclusive"].where(frame["conclusive"] > 0)))
         )
         eligible = cat_stats[cat_stats["count"] >= max(3, int(total * 0.03))]
         if len(eligible) >= 2:
@@ -790,9 +794,10 @@ def build_problems_chart(df: pd.DataFrame) -> go.Figure:
 
 def build_outcomes_chart(df: pd.DataFrame) -> go.Figure:
     counts = df["repair_status"].value_counts().rename_axis("status").reset_index(name="count")
-    total = int(counts["count"].sum())
     succeeded = int((df["repair_status"] == "Succeeded").sum())
-    success_rate = (succeeded / total * 100) if total > 0 else 0.0
+    failed = int((df["repair_status"] == "Failed").sum())
+    conclusive = succeeded + failed
+    success_rate = (succeeded / conclusive * 100) if conclusive else None
 
     colors = [OUTCOME_COLORS.get(str(s), "#38BDF8") for s in counts["status"]]
     fig = go.Figure(
@@ -814,7 +819,7 @@ def build_outcomes_chart(df: pd.DataFrame) -> go.Figure:
         legend=dict(orientation="h", yanchor="bottom", y=-0.16, xanchor="center", x=0.5),
         annotations=[
             dict(
-                text=f"<b>{success_rate:.1f}%</b><br><span style='font-size:11px;color:#94A3B8'>Succeeded</span>",
+                text=(f"<b>{success_rate:.1f}%</b><br><span style='font-size:11px;color:#94A3B8'>Fixed / conclusive</span>" if success_rate is not None else "<b>N/A</b><br><span style='font-size:11px;color:#94A3B8'>No conclusive outcomes</span>"),
                 x=0.5,
                 y=0.5,
                 font=dict(size=20, color="#F8FAFC"),
@@ -866,6 +871,7 @@ def build_trends_chart(df: pd.DataFrame, capabilities: dict[str, bool]) -> go.Fi
 
     work = df.copy()
     work["_succeeded"] = (work["repair_status"] == "Succeeded").astype(int)
+    work["_conclusive"] = work["repair_status"].isin(["Succeeded", "Failed"]).astype(int)
 
     if capabilities["date"] and work["repair_date"].notna().sum() >= 2:
         valid = work.dropna(subset=["repair_date"]).copy()
@@ -874,7 +880,8 @@ def build_trends_chart(df: pd.DataFrame, capabilities: dict[str, bool]) -> go.Fi
         valid["_period"] = valid["repair_date"].dt.to_period(freq).dt.to_timestamp()
         agg = (
             valid.groupby("_period", as_index=False)
-            .agg(volume=("_succeeded", "size"), success_rate=("_succeeded", "mean"))
+            .agg(volume=("_succeeded", "size"), fixed=("_succeeded", "sum"), conclusive=("_conclusive", "sum"))
+            .assign(success_rate=lambda frame: frame["fixed"].div(frame["conclusive"].where(frame["conclusive"] > 0)))
             .sort_values("_period")
         )
         x_vals = agg["_period"]
