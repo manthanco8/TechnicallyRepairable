@@ -10,10 +10,10 @@ The October 2026 release contains data through 31 July 2026. The ORA repository 
 
 ## Download
 Download the EEE aggregate CSV and save it in this folder as:
-`OpenRepairData_v0.3_aggregate_202607_eee.csv.gz`
+`OpenRepairData_v0.3_aggregate_202607_eee.csv` (plain CSV; `.csv.gz` is also supported)
 
 Optional: save the non-EEE aggregate CSV beside it as:
-`OpenRepairData_v0.3_aggregate_202607_non-eee.csv.gz`
+`OpenRepairData_v0.3_aggregate_202607_non-eee.csv`
 
 Raw CSVs are intentionally excluded from Git because they are large. Do not commit them unless the team explicitly agrees on a large-file storage method.
 

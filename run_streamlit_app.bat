@@ -1,18 +1,26 @@
 @echo off
-title Launch Repairability Intelligence (Streamlit)
-echo ========================================================
-echo   Launching Repairability Intelligence Dashboard...
-echo ========================================================
-echo.
+setlocal
+title Repairability Intelligence Dashboard
+cd /d "%~dp0"
 
-cd /d "%~dp0grout_bhar_denge"
-
-if exist "C:\Users\spars\.gemini\antigravity\scratch\.venv_ri\Scripts\python.exe" (
-    echo Starting Streamlit app with pre-installed environment...
-    "C:\Users\spars\.gemini\antigravity\scratch\.venv_ri\Scripts\python.exe" -m streamlit run app.py
-) else (
-    echo Using system Python...
-    python -m streamlit run app.py
+if not exist ".venv\Scripts\python.exe" (
+    echo Creating Python virtual environment...
+    python -m venv .venv
+    if errorlevel 1 goto error
 )
 
+call ".venv\Scripts\activate.bat"
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+if errorlevel 1 goto error
+
+python -m streamlit run app.py
+goto end
+
+:error
+echo.
+echo Setup failed. Check that Python 3.10+ is installed and available as "python".
 pause
+
+:end
+endlocal

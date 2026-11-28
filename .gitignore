@@ -1,7 +1,11 @@
-﻿node_modules/
+node_modules/
 dist/
 .venv/
 .venv_ri/
 __pycache__/
 *.pyc
 .env
+
+# Large Open Repair Alliance datasets stay local
+data/*.csv
+data/*.csv.gz

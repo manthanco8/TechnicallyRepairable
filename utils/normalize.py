@@ -49,6 +49,8 @@ def map_status(value) -> str:
         return "Unknown"
     if s in exact:
         return exact[s]
+    if any(keyword in s for keyword in ("not repairable", "unrepairable", "irreparable")):
+        return "Failed"
     if "repairable" in s:
         return "Repairable"
     if "partial" in s or "some" in s:

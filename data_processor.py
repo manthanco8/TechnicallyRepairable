@@ -8,8 +8,10 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 
-EEE_FILENAME = "OpenRepairData_v0.3_aggregate_202607_eee.csv.gz"
-NON_EEE_FILENAME = "OpenRepairData_v0.3_aggregate_202607_non-eee.csv.gz"
+EEE_FILENAME = "OpenRepairData_v0.3_aggregate_202607_eee.csv"
+NON_EEE_FILENAME = "OpenRepairData_v0.3_aggregate_202607_non-eee.csv"
+EEE_COMPRESSED_FILENAME = EEE_FILENAME + ".gz"
+NON_EEE_COMPRESSED_FILENAME = NON_EEE_FILENAME + ".gz"
 DEFAULT_DATA_PATH = DATA_DIR / EEE_FILENAME
 
 ORDS_COLUMNS = (
@@ -109,16 +111,31 @@ def _read_csv(path: Path) -> pd.DataFrame:
     return frame
 
 
+def _resolve_dataset_file(directory: Path, filename: str) -> Path:
+    """Find the official CSV whether it is stored plain or gzip-compressed."""
+    plain = directory / filename
+    compressed = directory / (filename + ".gz")
+    if plain.is_file():
+        return plain
+    if compressed.is_file():
+        return compressed
+    raise FileNotFoundError(f"Dataset not found. Expected {plain.name} or {compressed.name} in {directory}.")
+
+
 def load_data(path=None, include_non_eee: bool = False, deduplicate: bool = True) -> pd.DataFrame:
-    """Load EEE data, or both official CSVs from one directory."""
+    """Load EEE data, or both official CSVs from one directory; accepts .csv and .csv.gz."""
     if include_non_eee:
         directory = DATA_DIR if path is None else (Path(path) if Path(path).is_dir() else Path(path).parent)
-        raw = pd.concat(
-            [_read_csv(directory / EEE_FILENAME), _read_csv(directory / NON_EEE_FILENAME)],
-            ignore_index=True,
-        )
+        eee_path = _resolve_dataset_file(directory, EEE_FILENAME)
+        non_eee_path = _resolve_dataset_file(directory, NON_EEE_FILENAME)
+        raw = pd.concat([_read_csv(eee_path), _read_csv(non_eee_path)], ignore_index=True)
     else:
-        raw = _read_csv(Path(path) if path is not None else DEFAULT_DATA_PATH)
+        if path is None:
+            dataset_path = _resolve_dataset_file(DATA_DIR, EEE_FILENAME)
+        else:
+            candidate = Path(path)
+            dataset_path = _resolve_dataset_file(candidate, EEE_FILENAME) if candidate.is_dir() else candidate
+        raw = _read_csv(dataset_path)
     return clean_data(raw, deduplicate=deduplicate)
 
 
