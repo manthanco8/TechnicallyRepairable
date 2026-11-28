@@ -632,10 +632,15 @@ def generate_fallback_insights(df: pd.DataFrame, capabilities: dict[str, bool]) 
     # 4. Category repairability gap
     if capabilities["category"] and capabilities["status"] and df["device_category"].nunique() > 1:
         cat_stats = (
-            df.assign(_ok=(df["repair_status"] == "Succeeded").astype(int))
+            df.assign(
+                _ok=(df["repair_status"] == "Succeeded").astype(int),
+                _conclusive=df["repair_status"].isin(["Succeeded", "Failed"]).astype(int),
+            )
             .groupby("device_category", as_index=False)
-            .agg(count=("_ok", "size"), success_rate=("_ok", "mean"))
+            .agg(count=("_conclusive", "sum"), successes=("_ok", "sum"))
         )
+        cat_stats = cat_stats[cat_stats["count"] > 0]
+        cat_stats["success_rate"] = cat_stats["successes"] / cat_stats["count"]
         eligible = cat_stats[cat_stats["count"] >= max(3, int(total * 0.03))]
         if len(eligible) >= 2:
             best_row = eligible.sort_values(["success_rate", "count"], ascending=[False, False]).iloc[0]
@@ -849,7 +854,7 @@ def build_outcomes_chart(df: pd.DataFrame) -> go.Figure:
         legend=dict(orientation="h", yanchor="bottom", y=-0.16, xanchor="center", x=0.5),
         annotations=[
             dict(
-                text=f"<b>{success_rate:.1f}%</b><br><span style='font-size:11px;color:#94A3B8'>Succeeded</span>",
+                text=f"<b>{rate_label}</b><br><span style='font-size:11px;color:#94A3B8'>Conclusive success</span>",
                 x=0.5,
                 y=0.5,
                 font=dict(size=20, color="#F8FAFC"),
@@ -917,7 +922,7 @@ def build_trends_chart(df: pd.DataFrame, capabilities: dict[str, bool]) -> go.Fi
             )
             .sort_values("_period")
         )
-        agg["success_rate"] = agg["successes"].div(agg["conclusive"].replace(0, pd.NA))
+        agg["success_rate"] = agg["successes"].div(agg["conclusive"].where(agg["conclusive"].ne(0)))
         x_vals = agg["_period"]
         x_title = "Quarter" if freq == "Q" else "Month"
     elif capabilities["year"] and work["year"].notna().any():
