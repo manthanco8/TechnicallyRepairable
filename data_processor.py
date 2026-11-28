@@ -28,7 +28,7 @@ BARRIER_CODES = {
 def _clean_text(value):
     if pd.isna(value):
         return pd.NA
-    value = re.sub(r"\\s+", " ", str(value)).strip()
+    value = re.sub(r"\s+", " ", str(value)).strip()
     return pd.NA if not value or value.lower() in {"nan", "none", "null", "n/a", "na"} else value
 
 def _resolve_columns(df):
