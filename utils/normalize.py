@@ -36,15 +36,17 @@ def map_status(value) -> str:
         "fixed": "Repaired", "repaired": "Repaired", "repair successful": "Repaired",
         "success": "Repaired", "successful": "Repaired", "complete": "Repaired",
         "completed": "Repaired", "resolved": "Repaired", "yes": "Repaired",
-        "true": "Repaired", "1": "Repaired", "y": "Repaired",
+        "true": "Repaired", "y": "Repaired",
         "repairable": "Repairable", "repairable not completed": "Repairable",
         "repairable - not fixed": "Repairable",
         "end of life": "Failed", "end-of-life": "Failed", "eol": "Failed",
         "not repairable": "Failed", "not fixed": "Failed", "not repaired": "Failed",
         "failed": "Failed", "failure": "Failed", "unsuccessful": "Failed",
-        "no": "Failed", "false": "Failed", "0": "Failed", "n": "Failed",
+        "no": "Failed", "false": "Failed", "n": "Failed",
         "unknown": "Unknown", "not known": "Unknown", "not recorded": "Unknown",
     }
+    if s in {"1", "0"}:
+        return "Unknown"
     if s in exact:
         return exact[s]
     if "repairable" in s:

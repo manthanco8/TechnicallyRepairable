@@ -32,7 +32,7 @@ BARRIER_VALUES = {
 def _clean_text(value):
     if pd.isna(value):
         return pd.NA
-    value = re.sub(r"\\s+", " ", str(value)).strip()
+    value = re.sub(r"\s+", " ", str(value)).strip()
     if not value or value.casefold() in {"nan", "none", "null", "n/a", "na"}:
         return pd.NA
     return value

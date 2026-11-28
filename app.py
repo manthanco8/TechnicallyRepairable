@@ -104,7 +104,6 @@ _SUCCEEDED_VALUES = {
     "repaired",
     "yes",
     "true",
-    "1",
     "working",
     "complete",
     "completed",
@@ -131,7 +130,6 @@ _FAILED_VALUES = {
     "unrepairable",
     "no",
     "false",
-    "0",
     "not fixed",
     "beyond repair",
     "scrapped",
@@ -576,18 +574,21 @@ def generate_fallback_insights(df: pd.DataFrame, capabilities: dict[str, bool]) 
         succeeded = int((df["repair_status"] == "Succeeded").sum())
         partial = int((df["repair_status"] == "Partial").sum())
         failed = int((df["repair_status"] == "Failed").sum())
-        rate = (succeeded / total) * 100
-        tone = "positive" if rate >= 65 else ("warning" if rate >= 45 else "alert")
-        insights.append(
-            {
-                "title": f"Overall Repair Success Rate: {rate:.1f}%",
-                "detail": (
-                    f"Out of {total:,} filtered attempts, {succeeded:,} succeeded, {partial:,} were partial/repairable, "
-                    f"and {failed:,} ended unrepairable ({(failed / total) * 100:.1f}% failure rate)."
-                ),
-                "tone": tone,
-            }
-        )
+        conclusive = succeeded + failed
+        if conclusive:
+            rate = (succeeded / conclusive) * 100
+            failure_rate = (failed / conclusive) * 100
+            tone = "positive" if rate >= 65 else ("warning" if rate >= 45 else "alert")
+            detail = (
+                f"Among {conclusive:,} conclusive outcomes, {succeeded:,} were fixed and {failed:,} reached end of life. "
+                f"{partial:,} repairable-not-completed and unknown outcomes are excluded from this rate."
+            )
+            title = f"Overall Repair Success Rate: {rate:.1f}%"
+        else:
+            tone = "warning"
+            title = "Repair Success Rate: N/A"
+            detail = "There are no conclusive Fixed or End of life outcomes in this filtered selection."
+        insights.append({"title": title, "detail": detail, "tone": tone})
 
     # 2. Dominant failure mode & primary category driver
     if capabilities["problem"]:
@@ -1154,10 +1155,16 @@ def main() -> None:
 
     if total_filtered > 0 and capabilities["status"]:
         succeeded_cnt = int((filtered_df["repair_status"] == "Succeeded").sum())
-        success_rate_str = f"{(succeeded_cnt / total_filtered) * 100:.1f}%"
-        success_sub = f"{succeeded_cnt:,} of {total_filtered:,} repairs fixed"
+        failed_cnt = int((filtered_df["repair_status"] == "Failed").sum())
+        conclusive_cnt = succeeded_cnt + failed_cnt
+        if conclusive_cnt:
+            success_rate_str = f"{(succeeded_cnt / conclusive_cnt) * 100:.1f}%"
+            success_sub = f"{succeeded_cnt:,} of {conclusive_cnt:,} conclusive outcomes (Fixed + End of life)"
+        else:
+            success_rate_str = "N/A"
+            success_sub = "No conclusive outcomes; Repairable and Unknown are excluded"
     else:
-        success_rate_str = "N/A" if not capabilities["status"] else "0.0%"
+        success_rate_str = "N/A"
         success_sub = "Status column unavailable" if not capabilities["status"] else "No matching records"
 
     if total_filtered > 0 and capabilities["problem"]:
