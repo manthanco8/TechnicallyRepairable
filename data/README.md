@@ -1,58 +1,54 @@
-# Repairability Intelligence — Data Module
+# Open Repair Data (ORDS v0.3)
 
-## Dataset source
-Open Repair Alliance (ORA), Open Repair Data Standard (ORDS) v0.3. The October 2026 release covers records through 31 July 2026.
+## Official source
+- Open Repair Alliance downloads: https://openrepair.org/open-data/downloads/
+- Official repository: https://github.com/openrepair/data
+- Published schema: https://github.com/openrepair/data/blob/main/tableschema.json
+- Licence: CC BY-SA 4.0
 
-- EEE (electrical/electronic items): 416,282 records
-- Non-EEE: 203,591 records
-- Combined published total: 619,873 records
-- Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+The October 2026 release contains data through 31 July 2026. The ORA repository reports 416,282 EEE records and 203,591 non-EEE records (619,873 combined). These are published release counts, not counts independently calculated by this application.
 
-Official downloads: https://openrepair.org/open-data/downloads/
-Official repository: https://github.com/openrepair/data
+## Download
+Download the EEE aggregate CSV and save it in this folder as:
+`OpenRepairData_v0.3_aggregate_202607_eee.csv`
 
-EEE CSV:
-https://github.com/openrepair/data/raw/refs/heads/main/OpenRepairData_v0.3_aggregate_202607_eee.csv
+Optional: save the non-EEE aggregate CSV beside it as:
+`OpenRepairData_v0.3_aggregate_202607_non-eee.csv`
 
-Optional non-EEE CSV:
-https://github.com/openrepair/data/raw/refs/heads/main/OpenRepairData_v0.3_aggregate_202607_non-eee.csv
+The raw CSVs are intentionally excluded from Git because they are large. Do not commit them unless the team explicitly agrees on a large-file storage method.
 
-## Setup
-1. Download the EEE CSV and place it in this directory as OpenRepairData_v0.3_aggregate_202607_eee.csv.
-2. Install dependencies: pip install -r requirements.txt
-3. Import the module from the repository root: from data_processor import load_data
+## Load
+```python
+from data_processor import load_data, get_summary_stats
+repairs = load_data()
+print(get_summary_stats(repairs))
+# Requires both official CSVs:
+all_repairs = load_data(include_non_eee=True)
+```
+A custom EEE CSV path can be passed to `load_data(path="path/to/file.csv")`.
 
-The EEE CSV is the recommended input for an electronics repairability dashboard. Keep raw CSVs out of Git; they are large and are ignored by the repository .gitignore. Use Git LFS only if the team explicitly decides to version the data file.
+## Schema and cleaning
+The processor follows the published ORDS v0.3 aggregate schema. Important fields include `id`, `data_provider`, `country`, `product_category`, `brand`, `product_age`, `repair_status`, `repair_barrier_if_end_of_life`, `group_identifier`, `event_date` and `problem`.
 
-For both datasets, place the non-EEE CSV beside the EEE CSV and call load_data(include_non_eee=True).
+- `id` is the schema primary key and is used for deduplication.
+- Repair statuses are text enums: `Fixed`, `Repairable`, `End of life`, `Unknown`. Numeric status-code mappings are not assumed.
+- Barrier values are text enums such as `Spare parts not available`, `No way to open product` and `Product too worn out`.
+- The schema treats brand value `Unknown` as missing.
+- Dates and numeric fields are parsed safely; invalid values become missing.
+- Unrecognized enum values are preserved and flagged.
+- Problem descriptions are whitespace-normalized and case-folded for exact phrase counts only; no semantic fault classification or translation is attempted.
 
-## Cleaning and analytics
-The module standardizes whitespace, category and brand presentation; parses dates and numeric fields; maps ORDS repair status and barrier codes; preserves unrecognized values; and deduplicates by (data_provider, id), not ID alone. Problem text is lowercased and whitespace-normalized only; no semantic fault prediction or translation is attempted.
-
-Available functions:
-- load_data(): load and clean the EEE CSV; optionally combine non-EEE data.
-- clean_data(df): clean an already-loaded pandas DataFrame.
-- get_categories(df), get_category_data(df, category)
-- get_summary_stats(df, category=None)
-- get_common_faults(df, category=None, limit=10)
-- get_repair_outcomes(df, category=None)
-- get_repair_barriers(df, category=None, limit=None)
-- get_category_stats(df), get_brand_stats(df, min_records=20)
-- get_time_trends(df, frequency="Y")
-
-Outcome interpretation:
+## Metrics
 - Fixed = successful repair.
-- Repairable = repairable but not completed at the event; it is not counted as a failure.
-- End of life = unsuccessful repair.
-- Unknown and missing statuses remain separate.
-- Success rate = Fixed / (Fixed + End of life). Repairable, Unknown and Missing are excluded from this denominator; outcome distribution uses all records.
+- End of life = unsuccessful repair attempt.
+- Repairable = repairable item not completed at that event; it is not counted as failure.
+- Unknown and missing statuses are not silently counted as successes or failures.
+- Success rate = `Fixed / (Fixed + End of life)`. Repairable, Unknown and missing outcomes are excluded.
+- Outcome distribution percentages use all records in the selected subset.
+- Fault percentages use records with a non-empty problem description.
+- Barrier percentages use records with a recorded barrier.
 
-## Limitations
-ORA records come from community repair events and are not a representative sample of all repairs or devices sold. The results describe observed repair attempts, not population-wide product failure probabilities. Problem descriptions are free text, may be multilingual, and are counted as normalized exact phrases rather than inferred fault classes. Brand comparisons are descriptive and should use a minimum record threshold. Trend analysis depends on valid event dates. This dataset is a periodic release, not live or real-time.
-
-Do not use synthetic test fixtures as dashboard data.
+The dataset consists of recorded community repair events. It is not a representative sample of all products or repair attempts. Brand comparisons are descriptive and may reflect differences in the types of devices and repair events recorded. Trends depend on valid event dates.
 
 ## Attribution
-Open Repair Alliance, Open Repair Data (ORDS v0.3), October 2026 release.
-https://openrepair.org/open-data/downloads/
-Licensed CC BY-SA 4.0. Attribute ORA and retain the same licence for adapted dataset distributions.
+Attribute Open Repair Alliance, Open Repair Data Standard v0.3. Adapted dataset distributions must retain CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/.

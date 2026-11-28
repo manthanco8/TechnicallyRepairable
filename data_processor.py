@@ -1,217 +1,257 @@
-"""Open Repair Alliance ORDS v0.3 cleaning and analytics for the Repairability Intelligence Engine."""
+"""Cleaning and descriptive analytics for Open Repair Alliance ORDS v0.3."""
+from __future__ import annotations
+
 from pathlib import Path
 import re
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_DATA_PATH = ROOT / "data" / "OpenRepairData_v0.3_aggregate_202607_eee.csv"
+DATA_DIR = ROOT / "data"
+EEE_FILENAME = "OpenRepairData_v0.3_aggregate_202607_eee.csv"
+NON_EEE_FILENAME = "OpenRepairData_v0.3_aggregate_202607_non-eee.csv"
+DEFAULT_DATA_PATH = DATA_DIR / EEE_FILENAME
+ORDS_COLUMNS = (
+    "id", "data_provider", "country", "partner_product_category",
+    "product_category", "product_category_id", "brand", "year_of_manufacture",
+    "product_age", "repair_status", "repair_barrier_if_end_of_life",
+    "group_identifier", "event_date", "problem",
+)
+REQUIRED_COLUMNS = ("id", "data_provider", "repair_status", "product_category")
+STATUS_VALUES = {v.casefold(): v for v in ("Fixed", "Repairable", "End of life", "Unknown")}
+BARRIER_VALUES = {v.casefold(): v for v in (
+    "Spare parts not available", "Spare parts too expensive", "No way to open product",
+    "Repair information not available", "Lack of equipment", "Product too worn out",
+)}
 
-ALIASES = {
-    "id": ["id", "record_id", "id_ords"], "data_provider": ["data_provider", "provider"],
-    "country": ["country"], "partner_product_category": ["partner_product_category", "partner_category"],
-    "product_category": ["product_category", "category", "item_category"],
-    "product_category_id": ["product_category_id", "category_id"],
-    "brand": ["brand", "manufacturer"], "year_of_manufacture": ["year_of_manufacture", "manufacture_year"],
-    "product_age": ["product_age", "age"], "problem": ["problem", "fault", "issue", "problem_description"],
-    "repair_status": ["repair_status", "repair_outcome", "status"],
-    "repair_barrier_if_end_of_life": ["repair_barrier_if_end_of_life", "repair_barrier", "barrier"],
-    "group_identifier": ["group_identifier", "group_id"], "event_date": ["event_date", "repair_date", "date"],
-    "record_date": ["record_date", "updated_date"],
-}
-STATUS_CODES = {"0": "Unknown", "1": "Fixed", "2": "Repairable", "3": "End of life"}
-BARRIER_CODES = {
-    "1": "Spare parts not available", "2": "Spare parts too expensive",
-    "3": "No way to open product", "4": "Repair information not available",
-    "5": "Lack of equipment", "6": "Item too worn out",
-}
 
 def _clean_text(value):
     if pd.isna(value):
         return pd.NA
     value = re.sub(r"\s+", " ", str(value)).strip()
-    return pd.NA if not value or value.lower() in {"nan", "none", "null", "n/a", "na"} else value
-
-def _resolve_columns(df):
-    lookup = {str(c).strip().lower(): c for c in df.columns}
-    rename = {}
-    for canonical, aliases in ALIASES.items():
-        for alias in aliases:
-            if alias in lookup:
-                rename[lookup[alias]] = canonical
-                break
-    return df.rename(columns=rename).copy()
-
-def _numeric_code_key(value):
-    """Normalize CSV numeric codes such as 1, 1.0 and '1.0' to '1'."""
-    key = str(value).strip().lower()
-    return re.sub(r"^(\\d+)\\.0+$", r"\\1", key)
+    if not value or value.casefold() in {"nan", "none", "null", "n/a", "na"}:
+        return pd.NA
+    return value
 
 
-def _status(value):
-    value = _clean_text(value)
-    if pd.isna(value):
-        return "Missing information"
-    key = _numeric_code_key(value)
-    mapping = {
-        "fixed": "Fixed", "repaired": "Fixed", "repair successful": "Fixed",
-        "repairable": "Repairable", "repairable - not fixed": "Repairable",
-        "repairable, not completed": "Repairable",
-        "repairable - not completed": "Repairable",
-        "repairable not completed": "Repairable",
-        "not completed": "Repairable",
-        "end of life": "End of life", "end-of-life": "End of life", "end-of-life (not repaired)": "End of life",
-        "eol": "End of life", "not repairable": "End of life",
-        "unknown": "Unknown", "not known": "Unknown", "missing information": "Missing information",
-    }
-    return STATUS_CODES.get(key, mapping.get(key, value))
-
-def _barrier(value):
+def _enum(value, mapping):
     value = _clean_text(value)
     if pd.isna(value):
         return pd.NA
-    return BARRIER_CODES.get(_numeric_code_key(value), value)
+    return mapping.get(value.casefold(), value)
 
-def clean_data(df, deduplicate=True):
-    """Clean an ORDS DataFrame while preserving unknown and missing values."""
+
+def clean_data(df: pd.DataFrame, deduplicate: bool = True) -> pd.DataFrame:
+    """Clean ORDS fields, preserve unfamiliar enum values and add outcome groups."""
     if not isinstance(df, pd.DataFrame):
         raise TypeError("df must be a pandas DataFrame")
-    out = _resolve_columns(df)
-    for col in ALIASES:
-        if col not in out:
-            out[col] = pd.NA
-    text_cols = ["id", "data_provider", "country", "partner_product_category", "product_category",
-                 "brand", "problem", "repair_barrier_if_end_of_life", "group_identifier"]
-    for col in text_cols:
-        out[col] = out[col].map(_clean_text)
-    for col in ("product_category", "partner_product_category"):
-        out[col] = out[col].map(lambda x: x.title() if not pd.isna(x) else pd.NA)
+    out = df.copy()
+    out.columns = [str(c).strip() for c in out.columns]
+    out = out.loc[:, ~out.columns.duplicated()].copy()
+    for column in ORDS_COLUMNS:
+        if column not in out:
+            out[column] = pd.NA
+    extra = [c for c in out.columns if c not in ORDS_COLUMNS]
+    out = out[list(ORDS_COLUMNS) + extra]
+
+    text_cols = (
+        "id", "data_provider", "country", "partner_product_category",
+        "product_category", "brand", "repair_status",
+        "repair_barrier_if_end_of_life", "group_identifier", "problem",
+    )
+    for column in text_cols:
+        out[column] = out[column].map(_clean_text)
+
+    # ORDS tableschema declares the literal brand value "Unknown" as missing.
     out["brand"] = out["brand"].map(
-        lambda x: x.upper() if isinstance(x, str) and len(x) <= 4 else
-        (x.title() if isinstance(x, str) else pd.NA))
-    out["repair_status_raw"] = out["repair_status"].map(_clean_text)
-    out["repair_status"] = out["repair_status"].map(_status)
-    out["repair_barrier"] = out["repair_barrier_if_end_of_life"].map(_barrier)
+        lambda value: pd.NA if isinstance(value, str) and value.casefold() == "unknown" else value
+    )
+    out["country"] = out["country"].str.upper()
+    out["repair_status_raw"] = out["repair_status"].copy()
+    out["repair_status"] = out["repair_status"].map(lambda value: _enum(value, STATUS_VALUES))
+    out["repair_barrier"] = out["repair_barrier_if_end_of_life"].map(
+        lambda value: _enum(value, BARRIER_VALUES)
+    )
     out["problem_normalized"] = out["problem"].map(
-        lambda x: x.lower() if isinstance(x, str) else pd.NA)
-    for col in ("event_date", "record_date"):
-        out[col] = pd.to_datetime(out[col], errors="coerce")
-    for col in ("year_of_manufacture", "product_age"):
-        out[col] = pd.to_numeric(out[col], errors="coerce")
-    status = out["repair_status"].astype("string").str.lower()
-    out["outcome_group"] = "Unknown"
-    out.loc[status.eq("fixed").fillna(False), "outcome_group"] = "Successful repair"
-    out.loc[status.eq("end of life").fillna(False), "outcome_group"] = "Unsuccessful repair"
-    out.loc[status.eq("repairable").fillna(False), "outcome_group"] = "Repairable, not completed"
-    out.loc[status.eq("missing information").fillna(False), "outcome_group"] = "Missing information"
+        lambda value: value.casefold() if isinstance(value, str) else pd.NA
+    )
+    out["product_category_id"] = pd.to_numeric(out["product_category_id"], errors="coerce").astype("Int64")
+    out["year_of_manufacture"] = pd.to_numeric(out["year_of_manufacture"], errors="coerce").astype("Int64")
+    out["product_age"] = pd.to_numeric(out["product_age"], errors="coerce")
+    out["event_date"] = pd.to_datetime(out["event_date"], errors="coerce")
+
+    status = out["repair_status"].astype("string")
+    outcome = pd.Series("Unrecognized status", index=out.index, dtype="string")
+    outcome.loc[status.eq("Fixed").fillna(False)] = "Successful repair"
+    outcome.loc[status.eq("Repairable").fillna(False)] = "Repairable, not completed"
+    outcome.loc[status.eq("End of life").fillna(False)] = "Unsuccessful repair"
+    outcome.loc[status.eq("Unknown").fillna(False)] = "Unknown"
+    outcome.loc[status.isna()] = "Missing information"
+    out["outcome_group"] = outcome
+
     if deduplicate:
-        identified_mask = out["id"].notna() & out["data_provider"].notna()
-        identified = out.loc[identified_mask].drop_duplicates(["data_provider", "id"])
-        unidentified = out.loc[~identified_mask].drop_duplicates()
-        out = pd.concat([identified, unidentified]).sort_index()
+        has_id = out["id"].notna()
+        with_id = out.loc[has_id].drop_duplicates(subset=["id"], keep="first")
+        without_id = out.loc[~has_id].drop_duplicates(keep="first")
+        out = pd.concat([with_id, without_id]).sort_index()
     return out.reset_index(drop=True)
 
-def load_data(path=None, include_non_eee=False, deduplicate=True):
-    """Load the EEE dataset; optionally combine the matching non-EEE export."""
-    if include_non_eee and path:
-        raise ValueError("Pass path=None when include_non_eee=True.")
+
+def _read_csv(path: Path) -> pd.DataFrame:
+    if not path.is_file():
+        raise FileNotFoundError(f"Dataset not found: {path}. Download the official CSV; see data/README.md.")
+    frame = pd.read_csv(path, low_memory=False)
+    missing = [column for column in REQUIRED_COLUMNS if column not in frame.columns]
+    if missing:
+        raise ValueError(
+            f"{path.name} is not a supported ORDS v0.3 export; missing: {', '.join(missing)}"
+        )
+    return frame
+
+
+def load_data(path=None, include_non_eee: bool = False, deduplicate: bool = True) -> pd.DataFrame:
+    """Load EEE data, or both official CSVs from one directory."""
     if include_non_eee:
-        paths = [DEFAULT_DATA_PATH, ROOT / "data" / "OpenRepairData_v0.3_aggregate_202607_non-eee.csv"]
-        missing = [str(p) for p in paths if not p.exists()]
-        if missing:
-            raise FileNotFoundError("Missing dataset file(s): " + ", ".join(missing))
-        raw = pd.concat([pd.read_csv(p, low_memory=False) for p in paths], ignore_index=True)
+        directory = DATA_DIR if path is None else (
+            Path(path) if Path(path).is_dir() else Path(path).parent
+        )
+        raw = pd.concat([
+            _read_csv(directory / EEE_FILENAME),
+            _read_csv(directory / NON_EEE_FILENAME),
+        ], ignore_index=True)
     else:
-        source = Path(path) if path else DEFAULT_DATA_PATH
-        if not source.exists():
-            raise FileNotFoundError(f"Dataset not found: {source}. See data/README.md.")
-        raw = pd.read_csv(source, low_memory=False)
+        raw = _read_csv(Path(path) if path is not None else DEFAULT_DATA_PATH)
     return clean_data(raw, deduplicate=deduplicate)
+
 
 def get_categories(df):
     return sorted(df["product_category"].dropna().astype(str).unique().tolist())
 
+
 def get_category_data(df, category):
-    if not category:
+    if category is None:
         return df.copy()
-    mask = df["product_category"].astype("string").str.casefold().eq(str(category).casefold())
+    mask = df["product_category"].astype("string").str.casefold().eq(str(category).strip().casefold())
     return df.loc[mask.fillna(False)].copy()
 
+
 def _subset(df, category=None):
-    return get_category_data(df, category) if category else df
+    return get_category_data(df, category) if category is not None else df
+
 
 def get_summary_stats(df, category=None):
-    d = _subset(df, category)
-    counts = d["outcome_group"].value_counts()
+    data = _subset(df, category)
+    counts = data["outcome_group"].value_counts()
     fixed = int(counts.get("Successful repair", 0))
     unsuccessful = int(counts.get("Unsuccessful repair", 0))
-    repairable = int(counts.get("Repairable, not completed", 0))
-    unknown = int(counts.get("Unknown", 0))
-    missing = int(counts.get("Missing information", 0))
     conclusive = fixed + unsuccessful
     return {
-        "total_records": int(len(d)), "successful_repairs": fixed,
-        "unsuccessful_repairs": unsuccessful, "repairable_not_completed": repairable,
-        "unknown_outcomes": unknown, "missing_outcomes": missing,
+        "total_records": int(len(data)),
+        "successful_repairs": fixed,
+        "unsuccessful_repairs": unsuccessful,
+        "repairable_not_completed": int(counts.get("Repairable, not completed", 0)),
+        "unknown_outcomes": int(counts.get("Unknown", 0)),
+        "missing_outcomes": int(counts.get("Missing information", 0)),
+        "unrecognized_outcomes": int(counts.get("Unrecognized status", 0)),
         "conclusive_outcomes": conclusive,
         "success_rate_pct": round(100 * fixed / conclusive, 2) if conclusive else None,
-        "success_rate_denominator": "Fixed + End of life; excludes Repairable, Unknown and Missing",
+        "success_rate_denominator": "Fixed + End of life; excludes Repairable, Unknown and missing",
         "category_filter": category,
     }
 
+
 def get_common_faults(df, category=None, limit=10):
+    if limit is not None and limit < 1:
+        raise ValueError("limit must be a positive integer or None")
     values = _subset(df, category)["problem_normalized"].dropna()
-    result = values.value_counts().head(limit).rename_axis("problem").reset_index(name="count")
+    counts = values.value_counts().head(limit)
+    result = counts.rename_axis("problem").reset_index(name="count")
     result["percent_of_records_with_problem"] = (
-        (100 * result["count"] / len(values)).round(2) if len(values) else pd.Series(dtype=float))
+        (100 * result["count"] / len(values)).round(2) if len(values)
+        else pd.Series(dtype="float64")
+    )
     return result
 
+
 def get_repair_outcomes(df, category=None):
-    order = ["Successful repair", "Unsuccessful repair", "Repairable, not completed", "Unknown", "Missing information"]
-    counts = _subset(df, category)["outcome_group"].value_counts().reindex(order, fill_value=0)
-    total = len(_subset(df, category))
-    return pd.DataFrame({"outcome": order, "count": counts.values.astype(int),
-        "percent_of_all_records": [round(100 * int(v) / total, 2) if total else None for v in counts.values]})
+    order = [
+        "Successful repair", "Unsuccessful repair", "Repairable, not completed",
+        "Unknown", "Missing information", "Unrecognized status",
+    ]
+    data = _subset(df, category)
+    counts = data["outcome_group"].value_counts().reindex(order, fill_value=0)
+    total = len(data)
+    return pd.DataFrame({
+        "outcome": order,
+        "count": counts.to_numpy(dtype=int),
+        "percent_of_all_records": [
+            round(100 * int(value) / total, 2) if total else None
+            for value in counts.to_numpy()
+        ],
+    })
+
 
 def get_repair_barriers(df, category=None, limit=None):
+    if limit is not None and limit < 1:
+        raise ValueError("limit must be a positive integer or None")
     values = _subset(df, category)["repair_barrier"].dropna()
-    counts = values.value_counts()
-    if limit:
-        counts = counts.head(limit)
+    counts = values.value_counts().head(limit)
     total = len(values)
-    return pd.DataFrame({"barrier": counts.index.astype(str), "count": counts.values.astype(int),
-        "percent_of_records_with_barrier": [round(100 * int(v) / total, 2) if total else None for v in counts.values]})
+    return pd.DataFrame({
+        "barrier": counts.index.astype(str),
+        "count": counts.to_numpy(dtype=int),
+        "percent_of_records_with_barrier": [
+            round(100 * int(value) / total, 2) if total else None
+            for value in counts.to_numpy()
+        ],
+    })
+
 
 def get_category_stats(df):
     rows = []
-    for category, group in df.groupby("product_category", dropna=False):
-        rows.append({"category": category if not pd.isna(category) else "Missing category", **get_summary_stats(group)})
+    for category, group in df.groupby("product_category", dropna=False, sort=False):
+        label = "Missing category" if pd.isna(category) else category
+        rows.append({"category": label, **get_summary_stats(group)})
+    if not rows:
+        return pd.DataFrame(columns=["category", "total_records", "success_rate_pct"])
     return pd.DataFrame(rows).sort_values("total_records", ascending=False).reset_index(drop=True)
 
+
 def get_brand_stats(df, min_records=20):
+    if min_records < 1:
+        raise ValueError("min_records must be at least 1")
     rows = []
-    for brand, group in df[df["brand"].notna()].groupby("brand"):
+    for brand, group in df.loc[df["brand"].notna()].groupby("brand", sort=False):
         if len(group) >= min_records:
             rows.append({"brand": brand, **get_summary_stats(group)})
     if not rows:
-        return pd.DataFrame(columns=["brand", "total_records", "successful_repairs",
-                                     "unsuccessful_repairs", "success_rate_pct", "conclusive_outcomes"])
+        return pd.DataFrame(columns=[
+            "brand", "total_records", "successful_repairs",
+            "unsuccessful_repairs", "success_rate_pct", "conclusive_outcomes",
+        ])
     return pd.DataFrame(rows).sort_values("total_records", ascending=False).reset_index(drop=True)
 
+
 def get_time_trends(df, frequency="Y"):
-    d = df[df["event_date"].notna()].copy()
-    if d.empty:
-        return pd.DataFrame(columns=["period", "total_records", "successful_repairs",
-            "unsuccessful_repairs", "conclusive_outcomes", "success_rate_pct"])
-    d["period"] = d["event_date"].dt.to_period(frequency).astype(str)
+    dated = df.loc[df["event_date"].notna()].copy()
+    columns = [
+        "period", "total_records", "successful_repairs",
+        "unsuccessful_repairs", "conclusive_outcomes", "success_rate_pct",
+    ]
+    if dated.empty:
+        return pd.DataFrame(columns=columns)
+    try:
+        dated["period"] = dated["event_date"].dt.to_period(frequency).astype(str)
+    except ValueError as exc:
+        raise ValueError(f"Unsupported pandas period frequency: {frequency}") from exc
     rows = []
-    for period, group in d.groupby("period"):
+    for period, group in dated.groupby("period", sort=True):
         stats = get_summary_stats(group)
-        rows.append({"period": period, **{k: stats[k] for k in (
-            "total_records", "successful_repairs", "unsuccessful_repairs",
-            "conclusive_outcomes", "success_rate_pct")}})
-    return pd.DataFrame(rows).sort_values("period").reset_index(drop=True)
+        rows.append({"period": period, **{key: stats[key] for key in columns if key != "period"}})
+    return pd.DataFrame(rows, columns=columns)
+
 
 if __name__ == "__main__":
     frame = load_data()
-    print("Summary:", get_summary_stats(frame))
+    print(f"Loaded {len(frame):,} records")
+    print(get_summary_stats(frame))
     print(get_category_stats(frame).head(10).to_string(index=False))
