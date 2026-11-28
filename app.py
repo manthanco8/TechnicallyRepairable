@@ -423,9 +423,10 @@ def normalize_repair_dataframe(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, dict
         df["device_category"] = "Uncategorized"
 
     if capabilities["problem"]:
-        df["problem"] = df["problem"].fillna("Unspecified Fault").astype(str).str.strip().replace("", "Unspecified Fault")
+        cleaned_problems = df["problem"].astype("string").str.strip()
+        df["problem"] = cleaned_problems.replace("", pd.NA)
     else:
-        df["problem"] = "Unspecified Fault"
+        df["problem"] = pd.Series(pd.NA, index=df.index, dtype="string")
 
     if capabilities["status"]:
         df["repair_status"] = df["repair_status"].map(_normalize_status_value)
@@ -790,9 +791,11 @@ def build_problems_chart(df: pd.DataFrame) -> go.Figure:
 
 def build_outcomes_chart(df: pd.DataFrame) -> go.Figure:
     counts = df["repair_status"].value_counts().rename_axis("status").reset_index(name="count")
-    total = int(counts["count"].sum())
     succeeded = int((df["repair_status"] == "Succeeded").sum())
-    success_rate = (succeeded / total * 100) if total > 0 else 0.0
+    failed = int((df["repair_status"] == "Failed").sum())
+    conclusive = succeeded + failed
+    success_rate = (succeeded / conclusive * 100) if conclusive else None
+    rate_label = f"{success_rate:.1f}%" if success_rate is not None else "N/A"
 
     colors = [OUTCOME_COLORS.get(str(s), "#38BDF8") for s in counts["status"]]
     fig = go.Figure(
@@ -866,6 +869,7 @@ def build_trends_chart(df: pd.DataFrame, capabilities: dict[str, bool]) -> go.Fi
 
     work = df.copy()
     work["_succeeded"] = (work["repair_status"] == "Succeeded").astype(int)
+    work["_conclusive"] = work["repair_status"].isin(["Succeeded", "Failed"]).astype(int)
 
     if capabilities["date"] and work["repair_date"].notna().sum() >= 2:
         valid = work.dropna(subset=["repair_date"]).copy()
@@ -874,18 +878,28 @@ def build_trends_chart(df: pd.DataFrame, capabilities: dict[str, bool]) -> go.Fi
         valid["_period"] = valid["repair_date"].dt.to_period(freq).dt.to_timestamp()
         agg = (
             valid.groupby("_period", as_index=False)
-            .agg(volume=("_succeeded", "size"), success_rate=("_succeeded", "mean"))
+            .agg(
+                volume=("_succeeded", "size"),
+                successes=("_succeeded", "sum"),
+                conclusive=("_conclusive", "sum"),
+            )
             .sort_values("_period")
         )
+        agg["success_rate"] = agg["successes"].div(agg["conclusive"].replace(0, pd.NA))
         x_vals = agg["_period"]
         x_title = "Quarter" if freq == "Q" else "Month"
     elif capabilities["year"] and work["year"].notna().any():
         valid = work.dropna(subset=["year"]).copy()
         agg = (
             valid.groupby("year", as_index=False)
-            .agg(volume=("_succeeded", "size"), success_rate=("_succeeded", "mean"))
+            .agg(
+                volume=("_succeeded", "size"),
+                successes=("_succeeded", "sum"),
+                conclusive=("_conclusive", "sum"),
+            )
             .sort_values("year")
         )
+        agg["success_rate"] = agg["successes"].div(agg["conclusive"].replace(0, pd.NA))
         x_vals = agg["year"].astype(str)
         x_title = "Year"
     else:
