@@ -54,3 +54,15 @@ def test_all_category_limit_and_reported_rate():
     assert result["category"] == "all product categories"
     assert "40%" in result["headline"]
     assert any("pooled" in line for line in result["sections"]["limitations"])
+
+
+def test_dashboard_adapter_input_contract_for_ords_outcomes():
+    result = generate_insights(
+        {"total_records": 5, "outcomes": {"Fixed": 1, "End of life": 1, "Repairable": 2, "Unknown": 1}},
+        {"Battery": 2},
+        {"Spare parts not available": 1},
+        "Laptop",
+    )
+    text = all_text(result)
+    assert "50%" in text
+    assert "repairable" in text.lower()
