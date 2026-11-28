@@ -639,7 +639,7 @@ def generate_fallback_insights(df: pd.DataFrame, capabilities: dict[str, bool]) 
             .agg(count=("_ok", "size"), fixed=("_ok", "sum"), conclusive=("_conclusive", "sum"))
             .assign(success_rate=lambda frame: frame["fixed"].div(frame["conclusive"].where(frame["conclusive"] > 0)))
         )
-        eligible = cat_stats[cat_stats["count"] >= max(3, int(total * 0.03))]
+        eligible = cat_stats[(cat_stats["count"] >= max(3, int(total * 0.03))) & (cat_stats["conclusive"] > 0)]
         if len(eligible) >= 2:
             best_row = eligible.sort_values(["success_rate", "count"], ascending=[False, False]).iloc[0]
             worst_row = eligible.sort_values(["success_rate", "count"], ascending=[True, False]).iloc[0]
@@ -890,7 +890,8 @@ def build_trends_chart(df: pd.DataFrame, capabilities: dict[str, bool]) -> go.Fi
         valid = work.dropna(subset=["year"]).copy()
         agg = (
             valid.groupby("year", as_index=False)
-            .agg(volume=("_succeeded", "size"), success_rate=("_succeeded", "mean"))
+            .agg(volume=("_succeeded", "size"), fixed=("_succeeded", "sum"), conclusive=("_conclusive", "sum"))
+            .assign(success_rate=lambda frame: frame["fixed"].div(frame["conclusive"].where(frame["conclusive"] > 0)))
             .sort_values("year")
         )
         x_vals = agg["year"].astype(str)
