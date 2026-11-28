@@ -1,7 +1,16 @@
-﻿node_modules/
+node_modules/
 dist/
 .venv/
 .venv_ri/
 __pycache__/
 *.pyc
 .env
+
+# Repairability Intelligence Python and downloaded dataset files
+data/*.csv
+data/*.csv.gz
+*.py[cod]
+.pytest_cache/
+.env
+*.env
+.streamlit/secrets.toml
