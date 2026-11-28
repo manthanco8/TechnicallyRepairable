@@ -8,13 +8,14 @@ import inspect
 import re
 from pathlib import Path
 from typing import Any
+import sys
 
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from utils.mock_data import get_mock_data
+from grout_bhar_denge.utils.mock_data import get_mock_data
 
 # ---------------------------------------------------------------------------
 # Page Configuration & Paths
@@ -26,8 +27,11 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-BASE_DIR = Path(__file__).resolve().parent
-DATA_DIR = BASE_DIR / "data"
+APP_DIR = Path(__file__).resolve().parent
+REPO_ROOT = APP_DIR.parent
+DATA_DIR = REPO_ROOT / "data"
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 OUTCOME_COLORS: dict[str, str] = {
     "Succeeded": "#10B981",
@@ -474,7 +478,7 @@ def _invoke_member2_fn(fn: Any) -> Any:
         return fn()
 
     first_name = required_params[0].name.lower()
-    csv_files = sorted(DATA_DIR.glob("*.csv")) if DATA_DIR.exists() else []
+    csv_files = sorted([*DATA_DIR.glob("*.csv"), *DATA_DIR.glob("*.csv.gz")]) if DATA_DIR.exists() else []
     if any(tok in first_name for tok in ("dir", "folder")):
         return fn(DATA_DIR)
     if csv_files and any(tok in first_name for tok in ("path", "file", "csv", "source")):
@@ -526,7 +530,7 @@ def load_project_dataset() -> tuple[pd.DataFrame | None, str, str | None]:
             return None, "demo", f"data_processor.py fallback triggered ({exc})."
 
     if DATA_DIR.exists():
-        csv_files = sorted(DATA_DIR.glob("*.csv"))
+        csv_files = sorted([*DATA_DIR.glob("*.csv"), *DATA_DIR.glob("*.csv.gz")])
         if csv_files:
             try:
                 df = pd.read_csv(csv_files[0], encoding="utf-8")
@@ -576,14 +580,15 @@ def generate_fallback_insights(df: pd.DataFrame, capabilities: dict[str, bool]) 
         succeeded = int((df["repair_status"] == "Succeeded").sum())
         partial = int((df["repair_status"] == "Partial").sum())
         failed = int((df["repair_status"] == "Failed").sum())
-        rate = (succeeded / total) * 100
+        conclusive = succeeded + failed
+        rate = (succeeded / conclusive) * 100 if conclusive else 0.0
         tone = "positive" if rate >= 65 else ("warning" if rate >= 45 else "alert")
         insights.append(
             {
                 "title": f"Overall Repair Success Rate: {rate:.1f}%",
                 "detail": (
-                    f"Out of {total:,} filtered attempts, {succeeded:,} succeeded, {partial:,} were partial/repairable, "
-                    f"and {failed:,} ended unrepairable ({(failed / total) * 100:.1f}% failure rate)."
+                    f"Among {conclusive:,} conclusive outcomes (Fixed + End of life), {succeeded:,} were fixed and {failed:,} reached end of life. "
+                    f"{partial:,} repairable-but-not-completed records are excluded from the success-rate denominator."
                 ),
                 "tone": tone,
             }
@@ -789,9 +794,10 @@ def build_problems_chart(df: pd.DataFrame) -> go.Figure:
 
 def build_outcomes_chart(df: pd.DataFrame) -> go.Figure:
     counts = df["repair_status"].value_counts().rename_axis("status").reset_index(name="count")
-    total = int(counts["count"].sum())
     succeeded = int((df["repair_status"] == "Succeeded").sum())
-    success_rate = (succeeded / total * 100) if total > 0 else 0.0
+    failed = int((df["repair_status"] == "Failed").sum())
+    conclusive = succeeded + failed
+    success_rate = (succeeded / conclusive * 100) if conclusive > 0 else 0.0
 
     colors = [OUTCOME_COLORS.get(str(s), "#38BDF8") for s in counts["status"]]
     fig = go.Figure(
@@ -865,6 +871,7 @@ def build_trends_chart(df: pd.DataFrame, capabilities: dict[str, bool]) -> go.Fi
 
     work = df.copy()
     work["_succeeded"] = (work["repair_status"] == "Succeeded").astype(int)
+    work["_conclusive"] = work["repair_status"].isin(["Succeeded", "Failed"]).astype(int)
 
     if capabilities["date"] and work["repair_date"].notna().sum() >= 2:
         valid = work.dropna(subset=["repair_date"]).copy()
@@ -873,7 +880,8 @@ def build_trends_chart(df: pd.DataFrame, capabilities: dict[str, bool]) -> go.Fi
         valid["_period"] = valid["repair_date"].dt.to_period(freq).dt.to_timestamp()
         agg = (
             valid.groupby("_period", as_index=False)
-            .agg(volume=("_succeeded", "size"), success_rate=("_succeeded", "mean"))
+            .agg(volume=("_succeeded", "size"), fixed=("_succeeded", "sum"), conclusive=("_conclusive", "sum"))
+            .assign(success_rate=lambda frame: frame["fixed"].div(frame["conclusive"].where(frame["conclusive"] > 0)) )
             .sort_values("_period")
         )
         x_vals = agg["_period"]
