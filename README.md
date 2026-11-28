@@ -45,7 +45,7 @@ Then activate the environment again.
 
 - **Demo mode:** works immediately after installation using generated sample records. These are synthetic examples, not real repair statistics.
 - **Open Repair Alliance data:** download the EEE aggregate dataset from [Open Repair Alliance downloads](https://openrepair.org/open-data/downloads/) and place it in `data/` using this filename:
-  `OpenRepairData_v0.3_aggregate_202607_eee.csv.gz`
+  `OpenRepairData_v0.3_aggregate_202607_eee.csv`
 - **CSV upload:** use the dashboard uploader to inspect a compatible repair-record CSV.
 
 Raw ORA data files are intentionally excluded from Git because they can be large. The dashboard will use Demo Mode until the dataset is placed in the expected location.
@@ -90,6 +90,8 @@ pytest -q
 ├── app.py                  # Streamlit dashboard entry point
 ├── data/                   # Dataset instructions and optional raw data
 ├── data_processor.py       # ORA data cleaning and analytics
+├── insights.py             # Rule-based insights (Member 3)
+├── ui_theme.py, styles.css  # Shared theme and insight cards
 ├── requirements.txt
 ├── requirements-dev.txt
 ├── run_streamlit_app.bat
