@@ -41,11 +41,17 @@ def _resolve_columns(df):
                 break
     return df.rename(columns=rename).copy()
 
+def _numeric_code_key(value):
+    """Normalize CSV numeric codes such as 1, 1.0 and '1.0' to '1'."""
+    key = str(value).strip().lower()
+    return re.sub(r"^(\\d+)\\.0+$", r"\\1", key)
+
+
 def _status(value):
     value = _clean_text(value)
     if pd.isna(value):
         return "Missing information"
-    key = value.lower()
+    key = _numeric_code_key(value)
     mapping = {
         "fixed": "Fixed", "repaired": "Fixed", "repair successful": "Fixed",
         "repairable": "Repairable", "repairable - not fixed": "Repairable",
@@ -58,7 +64,7 @@ def _barrier(value):
     value = _clean_text(value)
     if pd.isna(value):
         return pd.NA
-    return BARRIER_CODES.get(value.lower(), value)
+    return BARRIER_CODES.get(_numeric_code_key(value), value)
 
 def clean_data(df, deduplicate=True):
     """Clean an ORDS DataFrame while preserving unknown and missing values."""
