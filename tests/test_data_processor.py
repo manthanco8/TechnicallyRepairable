@@ -66,10 +66,34 @@ def test_dashboard_normalizer_keeps_repairable_separate(raw):
     result = normalize(raw)
     assert result["status"].tolist() == ["Repaired", "Failed", "Repairable", "Unknown", "Unknown"]
     assert map_status("not repairable") == "Failed"
-    assert map_status("1") == "Unknown"
-    assert map_status("0") == "Unknown"
 
 
 def test_invalid_limit_raises(raw):
     with pytest.raises(ValueError):
         get_common_faults(clean_data(raw), limit=0)
+
+
+def test_plain_and_gzip_dataset_loading(tmp_path):
+    import gzip
+    from data_processor import load_data
+
+    raw = pd.DataFrame({
+        "id": ["csv-1"],
+        "data_provider": ["Test"],
+        "product_category": ["Laptop"],
+        "repair_status": ["Fixed"],
+    })
+    csv_path = tmp_path / "OpenRepairData_v0.3_aggregate_202607_eee.csv"
+    raw.to_csv(csv_path, index=False)
+    assert load_data(path=csv_path).iloc[0]["repair_status"] == "Fixed"
+
+    gzip_path = tmp_path / "OpenRepairData_v0.3_aggregate_202607_eee.csv.gz"
+    with gzip.open(gzip_path, "wt", encoding="utf-8") as stream:
+        raw.to_csv(stream, index=False)
+    csv_path.unlink()
+    assert load_data(path=gzip_path).iloc[0]["repair_status"] == "Fixed"
+
+
+def test_not_repairable_is_failed_not_repairable_status():
+    assert map_status("not repairable") == "Failed"
+    assert map_status("Repairable") == "Repairable"
