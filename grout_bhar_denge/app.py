@@ -890,7 +890,8 @@ def build_trends_chart(df: pd.DataFrame, capabilities: dict[str, bool]) -> go.Fi
         valid = work.dropna(subset=["year"]).copy()
         agg = (
             valid.groupby("year", as_index=False)
-            .agg(volume=("_succeeded", "size"), success_rate=("_succeeded", "mean"))
+            .agg(volume=("_succeeded", "size"), fixed=("_succeeded", "sum"), conclusive=("_conclusive", "sum"))
+            .assign(success_rate=lambda frame: frame["fixed"].div(frame["conclusive"].where(frame["conclusive"] > 0)))
             .sort_values("year")
         )
         x_vals = agg["year"].astype(str)
@@ -1162,8 +1163,10 @@ def main() -> None:
 
     if total_filtered > 0 and capabilities["status"]:
         succeeded_cnt = int((filtered_df["repair_status"] == "Succeeded").sum())
-        success_rate_str = f"{(succeeded_cnt / total_filtered) * 100:.1f}%"
-        success_sub = f"{succeeded_cnt:,} of {total_filtered:,} repairs fixed"
+        failed_cnt = int((filtered_df["repair_status"] == "Failed").sum())
+        conclusive_cnt = succeeded_cnt + failed_cnt
+        success_rate_str = f"{(succeeded_cnt / conclusive_cnt) * 100:.1f}%" if conclusive_cnt else "N/A"
+        success_sub = f"{succeeded_cnt:,} fixed / {conclusive_cnt:,} conclusive outcomes (Fixed + End of life)"
     else:
         success_rate_str = "N/A" if not capabilities["status"] else "0.0%"
         success_sub = "Status column unavailable" if not capabilities["status"] else "No matching records"
