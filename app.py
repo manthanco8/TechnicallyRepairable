@@ -165,7 +165,12 @@ def _stretch_kwargs(widget_fn: Any) -> dict[str, Any]:
 
 
 def inject_custom_css() -> None:
-    """Inject modern dark-slate dashboard CSS."""
+    """Inject dashboard and shared Member 3 theme CSS."""
+    try:
+        from ui_theme import inject_css
+        inject_css(st=st)
+    except Exception:
+        pass
     st.markdown(
         """
         <style>
@@ -363,7 +368,7 @@ def _normalize_status_value(val: Any) -> str:
     if cleaned in _FAILED_VALUES:
         return "Failed"
 
-    if any(token in cleaned for token in ("unrepair", "not fix", "end of life", "beyond repair", "fail", "scrap")):
+    if any(token in cleaned for token in ("not repairable", "unrepair", "irreparable", "not fix", "end of life", "beyond repair", "fail", "scrap")):
         return "Failed"
     if any(token in cleaned for token in ("partial", "repairable", "pending", "work in progress")):
         return "Partial"
