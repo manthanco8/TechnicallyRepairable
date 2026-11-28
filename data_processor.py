@@ -55,8 +55,13 @@ def _status(value):
     mapping = {
         "fixed": "Fixed", "repaired": "Fixed", "repair successful": "Fixed",
         "repairable": "Repairable", "repairable - not fixed": "Repairable",
-        "end of life": "End of life", "end-of-life": "End of life", "eol": "End of life",
-        "not repairable": "End of life", "unknown": "Unknown", "not known": "Unknown",
+        "repairable, not completed": "Repairable",
+        "repairable - not completed": "Repairable",
+        "repairable not completed": "Repairable",
+        "not completed": "Repairable",
+        "end of life": "End of life", "end-of-life": "End of life", "end-of-life (not repaired)": "End of life",
+        "eol": "End of life", "not repairable": "End of life",
+        "unknown": "Unknown", "not known": "Unknown", "missing information": "Missing information",
     }
     return STATUS_CODES.get(key, mapping.get(key, value))
 
