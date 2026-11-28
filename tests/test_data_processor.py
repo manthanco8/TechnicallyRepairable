@@ -66,6 +66,8 @@ def test_dashboard_normalizer_keeps_repairable_separate(raw):
     result = normalize(raw)
     assert result["status"].tolist() == ["Repaired", "Failed", "Repairable", "Unknown", "Unknown"]
     assert map_status("not repairable") == "Failed"
+    assert map_status("1") == "Unknown"
+    assert map_status("0") == "Unknown"
 
 
 def test_invalid_limit_raises(raw):
