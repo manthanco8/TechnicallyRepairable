@@ -48,6 +48,14 @@ _COLUMN_ALIASES: dict[str, tuple[str, ...]] = {
         "item_category",
         "product_group",
     ),
+    "brand": (
+        "brand",
+        "manufacturer",
+        "make",
+        "oem",
+        "company",
+        "brand_name",
+    ),
     "problem": (
         "problem",
         "fault",
@@ -104,6 +112,7 @@ _SUCCEEDED_VALUES = {
     "repaired",
     "yes",
     "true",
+    "1",
     "working",
     "complete",
     "completed",
@@ -130,6 +139,7 @@ _FAILED_VALUES = {
     "unrepairable",
     "no",
     "false",
+    "0",
     "not fixed",
     "beyond repair",
     "scrapped",
@@ -165,12 +175,7 @@ def _stretch_kwargs(widget_fn: Any) -> dict[str, Any]:
 
 
 def inject_custom_css() -> None:
-    """Inject dashboard and shared Member 3 theme CSS."""
-    try:
-        from ui_theme import inject_css
-        inject_css(st=st)
-    except Exception:
-        pass
+    """Inject modern dark-slate dashboard CSS."""
     st.markdown(
         """
         <style>
@@ -253,6 +258,41 @@ def inject_custom_css() -> None:
             padding: 0.12rem 0.4rem;
             border-radius: 5px;
             font-size: 0.85rem;
+        }
+        /* Streamlit search input styling */
+        div[data-testid="stTextInput"] {
+            margin-bottom: 0.9rem;
+        }
+        div[data-testid="stTextInput"] [data-baseweb="input"] {
+            background: rgba(15, 23, 42, 0.88) !important;
+            border: 1px solid rgba(56, 189, 248, 0.28) !important;
+            border-radius: 12px !important;
+            box-shadow: 0 4px 18px rgba(2, 6, 23, 0.35) !important;
+            transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease !important;
+            padding-left: 0.75rem !important;
+        }
+        div[data-testid="stTextInput"] [data-baseweb="input"]:focus-within {
+            border-color: #38BDF8 !important;
+            box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18), 0 8px 24px rgba(2, 6, 23, 0.45) !important;
+            background: rgba(15, 23, 42, 0.98) !important;
+        }
+        div[data-testid="stTextInput"] [data-baseweb="base-input"] {
+            background: transparent !important;
+            border: none !important;
+        }
+        div[data-testid="stTextInput"] input {
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            color: #F8FAFC !important;
+            font-size: 0.94rem !important;
+            padding: 0.72rem 0.85rem 0.72rem 2.15rem !important;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17' height='17' viewBox='0 0 24 24' fill='none' stroke='%2338BDF8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E") !important;
+            background-repeat: no-repeat !important;
+            background-position: 0.35rem center !important;
+        }
+        div[data-testid="stTextInput"] input::placeholder {
+            color: #64748B !important;
         }
         .kpi-card {
             background: linear-gradient(155deg, rgba(17, 24, 39, 0.95), rgba(15, 23, 42, 0.8));
@@ -368,7 +408,7 @@ def _normalize_status_value(val: Any) -> str:
     if cleaned in _FAILED_VALUES:
         return "Failed"
 
-    if any(token in cleaned for token in ("not repairable", "unrepair", "irreparable", "not fix", "end of life", "beyond repair", "fail", "scrap")):
+    if any(token in cleaned for token in ("unrepair", "not fix", "end of life", "beyond repair", "fail", "scrap")):
         return "Failed"
     if any(token in cleaned for token in ("partial", "repairable", "pending", "work in progress")):
         return "Partial"
@@ -413,6 +453,7 @@ def normalize_repair_dataframe(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, dict
 
     capabilities = {
         "category": "device_category" in df.columns,
+        "brand": "brand" in df.columns,
         "problem": "problem" in df.columns,
         "status": "repair_status" in df.columns,
         "barrier": "repair_barrier" in df.columns,
@@ -427,11 +468,17 @@ def normalize_repair_dataframe(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, dict
     else:
         df["device_category"] = "Uncategorized"
 
-    if capabilities["problem"]:
-        cleaned_problems = df["problem"].astype("string").str.strip()
-        df["problem"] = cleaned_problems.replace("", pd.NA)
+    if capabilities["brand"]:
+        df["brand"] = (
+            df["brand"].fillna("Generic / Other").astype(str).str.strip().replace("", "Generic / Other")
+        )
     else:
-        df["problem"] = pd.Series(pd.NA, index=df.index, dtype="string")
+        df["brand"] = "Generic / Other"
+
+    if capabilities["problem"]:
+        df["problem"] = df["problem"].fillna("Unspecified Fault").astype(str).str.strip().replace("", "Unspecified Fault")
+    else:
+        df["problem"] = "Unspecified Fault"
 
     if capabilities["status"]:
         df["repair_status"] = df["repair_status"].map(_normalize_status_value)
@@ -580,21 +627,18 @@ def generate_fallback_insights(df: pd.DataFrame, capabilities: dict[str, bool]) 
         succeeded = int((df["repair_status"] == "Succeeded").sum())
         partial = int((df["repair_status"] == "Partial").sum())
         failed = int((df["repair_status"] == "Failed").sum())
-        conclusive = succeeded + failed
-        if conclusive:
-            rate = (succeeded / conclusive) * 100
-            failure_rate = (failed / conclusive) * 100
-            tone = "positive" if rate >= 65 else ("warning" if rate >= 45 else "alert")
-            detail = (
-                f"Among {conclusive:,} conclusive outcomes, {succeeded:,} were fixed and {failed:,} reached end of life. "
-                f"{partial:,} repairable-not-completed and unknown outcomes are excluded from this rate."
-            )
-            title = f"Overall Repair Success Rate: {rate:.1f}%"
-        else:
-            tone = "warning"
-            title = "Repair Success Rate: N/A"
-            detail = "There are no conclusive Fixed or End of life outcomes in this filtered selection."
-        insights.append({"title": title, "detail": detail, "tone": tone})
+        rate = (succeeded / total) * 100
+        tone = "positive" if rate >= 65 else ("warning" if rate >= 45 else "alert")
+        insights.append(
+            {
+                "title": f"Overall Repair Success Rate: {rate:.1f}%",
+                "detail": (
+                    f"Out of {total:,} filtered attempts, {succeeded:,} succeeded, {partial:,} were partial/repairable, "
+                    f"and {failed:,} ended unrepairable ({(failed / total) * 100:.1f}% failure rate)."
+                ),
+                "tone": tone,
+            }
+        )
 
     # 2. Dominant failure mode & primary category driver
     if capabilities["problem"]:
@@ -637,15 +681,10 @@ def generate_fallback_insights(df: pd.DataFrame, capabilities: dict[str, bool]) 
     # 4. Category repairability gap
     if capabilities["category"] and capabilities["status"] and df["device_category"].nunique() > 1:
         cat_stats = (
-            df.assign(
-                _ok=(df["repair_status"] == "Succeeded").astype(int),
-                _conclusive=df["repair_status"].isin(["Succeeded", "Failed"]).astype(int),
-            )
+            df.assign(_ok=(df["repair_status"] == "Succeeded").astype(int))
             .groupby("device_category", as_index=False)
-            .agg(count=("_conclusive", "sum"), successes=("_ok", "sum"))
+            .agg(count=("_ok", "size"), success_rate=("_ok", "mean"))
         )
-        cat_stats = cat_stats[cat_stats["count"] > 0]
-        cat_stats["success_rate"] = cat_stats["successes"] / cat_stats["count"]
         eligible = cat_stats[cat_stats["count"] >= max(3, int(total * 0.03))]
         if len(eligible) >= 2:
             best_row = eligible.sort_values(["success_rate", "count"], ascending=[False, False]).iloc[0]
@@ -728,58 +767,26 @@ def _normalize_member3_output(raw_output: Any) -> list[dict[str, str]]:
 
 
 def get_insights_payload(df: pd.DataFrame, capabilities: dict[str, bool]) -> tuple[list[dict[str, str]], str]:
-    """Adapt the dashboard DataFrame to Member 3's four-argument insights API."""
+    """Use Member 3's insights.py if available; otherwise use built-in fallback."""
     try:
         importlib.invalidate_caches()
         insights_mod = importlib.import_module("insights")
-        fn = getattr(insights_mod, "generate_insights", None)
-        if callable(fn):
-            status_labels = {
-                "Succeeded": "Fixed",
-                "Partial": "Repairable",
-                "Failed": "End of life",
-                "Unknown": "Unknown",
-            }
-            outcomes: dict[str, int] = {}
-            if capabilities.get("status") and "repair_status" in df:
-                for status, count in df["repair_status"].value_counts(dropna=False).items():
-                    label = status_labels.get(str(status), "Unknown")
-                    outcomes[label] = outcomes.get(label, 0) + int(count)
-            stats = {"total_records": int(len(df)), "outcomes": outcomes}
-            faults = (
-                df["problem"].dropna().astype(str).value_counts()
-                if capabilities.get("problem") and "problem" in df else None
-            )
-            barriers = None
-            if capabilities.get("barrier") and "repair_barrier" in df:
-                real = df.loc[~df["repair_barrier"].map(_is_benign_barrier), "repair_barrier"]
-                barriers = real.dropna().astype(str).value_counts()
-            category = None
-            if capabilities.get("category") and "device_category" in df:
-                categories = df["device_category"].dropna().astype(str).unique()
-                if len(categories) == 1:
-                    category = categories[0]
-
-            result = fn(stats, faults, barriers, category)
-            if isinstance(result, dict) and isinstance(result.get("sections"), dict):
-                parsed: list[dict[str, str]] = []
-                headline = str(result.get("headline", "")).strip()
-                if headline:
-                    parsed.append({"title": "Summary", "detail": headline, "tone": "info"})
-                titles = result.get("section_titles", {})
-                for key, lines in result["sections"].items():
-                    if lines:
-                        parsed.append({
-                            "title": str(titles.get(key, key.replace("_", " ").title())),
-                            "detail": " ".join(str(line) for line in lines),
-                            "tone": "warning" if key == "limitations" else "info",
-                        })
-                for warning in result.get("warnings", []):
-                    parsed.append({"title": "Note", "detail": str(warning), "tone": "warning"})
-                if parsed:
-                    return parsed, "Member 3 Rule-based Insights"
+    except ImportError:
+        insights_mod = None
     except Exception:
-        pass
+        insights_mod = None
+
+    if insights_mod is not None:
+        for fn_name in ("generate_insights", "get_insights", "analyze_repairs", "build_insights"):
+            fn = getattr(insights_mod, fn_name, None)
+            if callable(fn):
+                try:
+                    raw = fn(df)
+                    parsed = _normalize_member3_output(raw)
+                    if parsed:
+                        return parsed, f"insights.{fn_name}()"
+                except Exception:
+                    break
 
     return generate_fallback_insights(df, capabilities), "Built-in Fallback Engine"
 
@@ -833,11 +840,9 @@ def build_problems_chart(df: pd.DataFrame) -> go.Figure:
 
 def build_outcomes_chart(df: pd.DataFrame) -> go.Figure:
     counts = df["repair_status"].value_counts().rename_axis("status").reset_index(name="count")
+    total = int(counts["count"].sum())
     succeeded = int((df["repair_status"] == "Succeeded").sum())
-    failed = int((df["repair_status"] == "Failed").sum())
-    conclusive = succeeded + failed
-    success_rate = (succeeded / conclusive * 100) if conclusive else None
-    rate_label = f"{success_rate:.1f}%" if success_rate is not None else "N/A"
+    success_rate = (succeeded / total * 100) if total > 0 else 0.0
 
     colors = [OUTCOME_COLORS.get(str(s), "#38BDF8") for s in counts["status"]]
     fig = go.Figure(
@@ -859,7 +864,7 @@ def build_outcomes_chart(df: pd.DataFrame) -> go.Figure:
         legend=dict(orientation="h", yanchor="bottom", y=-0.16, xanchor="center", x=0.5),
         annotations=[
             dict(
-                text=f"<b>{rate_label}</b><br><span style='font-size:11px;color:#94A3B8'>Conclusive success</span>",
+                text=f"<b>{success_rate:.1f}%</b><br><span style='font-size:11px;color:#94A3B8'>Succeeded</span>",
                 x=0.5,
                 y=0.5,
                 font=dict(size=20, color="#F8FAFC"),
@@ -911,7 +916,6 @@ def build_trends_chart(df: pd.DataFrame, capabilities: dict[str, bool]) -> go.Fi
 
     work = df.copy()
     work["_succeeded"] = (work["repair_status"] == "Succeeded").astype(int)
-    work["_conclusive"] = work["repair_status"].isin(["Succeeded", "Failed"]).astype(int)
 
     if capabilities["date"] and work["repair_date"].notna().sum() >= 2:
         valid = work.dropna(subset=["repair_date"]).copy()
@@ -920,28 +924,18 @@ def build_trends_chart(df: pd.DataFrame, capabilities: dict[str, bool]) -> go.Fi
         valid["_period"] = valid["repair_date"].dt.to_period(freq).dt.to_timestamp()
         agg = (
             valid.groupby("_period", as_index=False)
-            .agg(
-                volume=("_succeeded", "size"),
-                successes=("_succeeded", "sum"),
-                conclusive=("_conclusive", "sum"),
-            )
+            .agg(volume=("_succeeded", "size"), success_rate=("_succeeded", "mean"))
             .sort_values("_period")
         )
-        agg["success_rate"] = agg["successes"].div(agg["conclusive"].where(agg["conclusive"].ne(0)))
         x_vals = agg["_period"]
         x_title = "Quarter" if freq == "Q" else "Month"
     elif capabilities["year"] and work["year"].notna().any():
         valid = work.dropna(subset=["year"]).copy()
         agg = (
             valid.groupby("year", as_index=False)
-            .agg(
-                volume=("_succeeded", "size"),
-                successes=("_succeeded", "sum"),
-                conclusive=("_conclusive", "sum"),
-            )
+            .agg(volume=("_succeeded", "size"), success_rate=("_succeeded", "mean"))
             .sort_values("year")
         )
-        agg["success_rate"] = agg["successes"].div(agg["conclusive"].replace(0, pd.NA))
         x_vals = agg["year"].astype(str)
         x_title = "Year"
     else:
@@ -1010,6 +1004,7 @@ def apply_sidebar_filters(
     st.sidebar.markdown("### Filters")
 
     cat_options = sorted(df["device_category"].dropna().unique().tolist()) if capabilities["category"] else []
+    brand_options = sorted(df["brand"].dropna().unique().tolist()) if capabilities["brand"] else []
     status_options = sorted(df["repair_status"].dropna().unique().tolist()) if capabilities["status"] else []
     barrier_options = sorted(df["repair_barrier"].dropna().unique().tolist()) if capabilities["barrier"] else []
 
@@ -1021,6 +1016,7 @@ def apply_sidebar_filters(
 
     defaults: dict[str, Any] = {
         "flt_categories": cat_options,
+        "flt_brands": brand_options,
         "flt_statuses": status_options,
         "flt_barriers": barrier_options,
     }
@@ -1042,6 +1038,23 @@ def apply_sidebar_filters(
     selected_cats = (
         st.sidebar.multiselect("Device Category", options=cat_options, key="flt_categories")
         if capabilities["category"]
+        else []
+    )
+    scoped_brand_options = (
+        sorted(df.loc[df["device_category"].isin(selected_cats), "brand"].dropna().unique().tolist())
+        if capabilities["brand"] and capabilities["category"] and selected_cats
+        else brand_options
+    )
+    if capabilities["brand"] and "flt_brands" in st.session_state:
+        prev_cats = st.session_state.get("_prev_cats")
+        if prev_cats != selected_cats:
+            st.session_state["flt_brands"] = [b for b in scoped_brand_options if b in st.session_state["flt_brands"]] or scoped_brand_options
+            st.session_state["_prev_cats"] = list(selected_cats)
+        else:
+            st.session_state["flt_brands"] = [b for b in st.session_state["flt_brands"] if b in scoped_brand_options]
+    selected_brands = (
+        st.sidebar.multiselect("Device Brand", options=scoped_brand_options, key="flt_brands")
+        if capabilities["brand"]
         else []
     )
     selected_statuses = (
@@ -1069,6 +1082,8 @@ def apply_sidebar_filters(
     filtered = df.copy()
     if capabilities["category"]:
         filtered = filtered[filtered["device_category"].isin(selected_cats)]
+    if capabilities["brand"]:
+        filtered = filtered[filtered["brand"].isin(selected_brands)]
     if capabilities["status"]:
         filtered = filtered[filtered["repair_status"].isin(selected_statuses)]
     if capabilities["barrier"]:
@@ -1205,22 +1220,34 @@ def main() -> None:
     normalized_df, capabilities = normalize_repair_dataframe(raw_df)
     filtered_df = apply_sidebar_filters(normalized_df, capabilities, dataset_sig)
 
+    # Global Search Bar
+    search_query = st.text_input(
+        "Search repairs",
+        placeholder="Search by brand (Apple, Samsung, Dell, Sony...), category (Smartphone, Laptop, Headphones...), fault or obstacle...",
+        label_visibility="collapsed",
+        key="global_search_input",
+    ).strip()
+
+    if search_query:
+        q_lower = search_query.lower()
+        search_cols = [c for c in ["brand", "device_category", "problem", "repair_barrier", "repair_status", "repair_id"] if c in filtered_df.columns]
+        mask = filtered_df[search_cols].astype(str).apply(lambda row: row.str.lower().str.contains(q_lower, regex=False).any(), axis=1)
+        filtered_df = filtered_df[mask]
+        st.markdown(
+            f'<div style="font-size:0.83rem; color:#94A3B8; margin:-0.4rem 0 0.8rem 0.2rem;">Filtering for <strong style="color:#38BDF8;">"{html.escape(search_query)}"</strong> &bull; {len(filtered_df):,} of {len(normalized_df):,} records match</div>',
+            unsafe_allow_html=True,
+        )
+
     # KPI Metric Row
     total_filtered = len(filtered_df)
     total_all = len(normalized_df)
 
     if total_filtered > 0 and capabilities["status"]:
         succeeded_cnt = int((filtered_df["repair_status"] == "Succeeded").sum())
-        failed_cnt = int((filtered_df["repair_status"] == "Failed").sum())
-        conclusive_cnt = succeeded_cnt + failed_cnt
-        if conclusive_cnt:
-            success_rate_str = f"{(succeeded_cnt / conclusive_cnt) * 100:.1f}%"
-            success_sub = f"{succeeded_cnt:,} of {conclusive_cnt:,} conclusive outcomes (Fixed + End of life)"
-        else:
-            success_rate_str = "N/A"
-            success_sub = "No conclusive outcomes; Repairable and Unknown are excluded"
+        success_rate_str = f"{(succeeded_cnt / total_filtered) * 100:.1f}%"
+        success_sub = f"{succeeded_cnt:,} of {total_filtered:,} repairs fixed"
     else:
-        success_rate_str = "N/A"
+        success_rate_str = "N/A" if not capabilities["status"] else "0.0%"
         success_sub = "Status column unavailable" if not capabilities["status"] else "No matching records"
 
     if total_filtered > 0 and capabilities["problem"]:

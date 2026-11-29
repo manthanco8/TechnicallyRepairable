@@ -1,107 +1,46 @@
-# Repairability Intelligence
+# grout_bhar_denge
 
-An interactive project for exploring electronics repair records, common faults, repair outcomes and repair barriers.
+**Repairability Intelligence** — An interactive analytics dashboard for exploring electronics repair patterns, failure modes, repair outcomes, and systemic repair barriers.
 
-This repository currently contains two separate interfaces:
+---
 
-- **Streamlit dashboard (Python):** the main analytics dashboard, with demo mode, CSV upload and ORA dataset support.
-- **React website (Vite):** a separate frontend prototype in `repairability-website/`.
+## Project Structure
 
-The two interfaces are independent. Start the Streamlit dashboard using the steps below.
+- `app.py` — Main Streamlit dashboard application (Member 1)
+- `.streamlit/config.toml` — Modern dark UI theme configuration (Member 1)
+- `utils/mock_data.py` — Deterministic mock repair data generator for Demo Mode (Member 1)
+- `requirements.txt` — Python package dependencies (Member 1)
+- `data_processor.py` & `data/` — Dataset loading and cleaning pipeline (Member 2)
+- `insights.py` — Automated insights & recommendations engine (Member 3)
 
-## 1. Requirements
+---
 
-- Windows 10/11
-- Python 3.10 or newer
-- Internet connection for the first dependency installation
+## Windows PowerShell Setup & Run
 
-## 2. Quick start — Streamlit dashboard
-
-### Option A: easiest way
-
-Double-click `run_streamlit_app.bat` in the repository folder. The script creates a local virtual environment, installs Python dependencies on first run, and starts Streamlit.
-
-### Option B: manual setup
-
-Open PowerShell in the repository folder and run:
+From the repository root:
 
 ```powershell
+# 1. Create and activate a virtual environment (Python 3.10+)
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
+
+# 2. Install dependencies
 pip install -r requirements.txt
+
+# 3. Run the application
 streamlit run app.py
 ```
 
-If PowerShell blocks virtual-environment activation, run this once in the same PowerShell window:
+If PowerShell blocks script activation, run once for the current session:
 
 ```powershell
 Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope Process
 ```
 
-Then activate the environment again.
+---
 
-## 3. Data modes
+## Data & Integration Modes
 
-- **Demo mode:** works immediately after installation using generated sample records. These are synthetic examples, not real repair statistics.
-- **Open Repair Alliance data:** download the EEE aggregate dataset from [Open Repair Alliance downloads](https://openrepair.org/open-data/downloads/) and place it in `data/` using this filename:
-  `OpenRepairData_v0.3_aggregate_202607_eee.csv`
-- **CSV upload:** use the dashboard uploader to inspect a compatible repair-record CSV.
-
-Raw ORA data files are intentionally excluded from Git because they can be large. The dashboard will use Demo Mode until the dataset is placed in the expected location.
-
-### Data interpretation
-
-The ORA dataset represents recorded community repair events, not every repair attempt or every product in use. The success-rate denominator is **Fixed + End of life**. Repairable, Unknown and missing outcomes are excluded. Do not interpret demo-mode values as real-world findings.
-
-See [data/README.md](data/README.md) for dataset source, naming and methodology notes.
-
-## 4. React website
-
-The React/Vite prototype is separate from the Python dashboard.
-
-```powershell
-cd repairability-website
-npm install
-npm run dev
-```
-
-Requires Node.js 18 or newer. To create a production build:
-
-```powershell
-npm run build
-```
-
-## 5. Tests
-
-Install development dependencies and run the Python tests:
-
-```powershell
-pip install -r requirements-dev.txt
-pytest -q
-```
-
-## 6. Project layout
-
-```text
-.
-├── .github/workflows/       # GitHub Actions
-├── .streamlit/config.toml   # Streamlit theme
-├── app.py                  # Streamlit dashboard entry point
-├── data/                   # Dataset instructions and optional raw data
-├── data_processor.py       # ORA data cleaning and analytics
-├── insights.py             # Rule-based insights (Member 3)
-├── ui_theme.py, styles.css  # Shared theme and insight cards
-├── requirements.txt
-├── requirements-dev.txt
-├── run_streamlit_app.bat
-├── tests/
-├── utils/
-│   ├── mock_data.py
-│   └── normalize.py
-└── repairability-website/  # Separate React/Vite app
-```
-
-## Attribution
-
-Open Repair Alliance Open Repair Data Standard v0.3. Follow the dataset's [CC BY-SA 4.0 licence](https://creativecommons.org/licenses/by-sa/4.0/) when redistributing adapted dataset material.
+1. **Project Dataset (Default):** Automatically calls `data_processor.py` (or reads CSV files in `data/`) when available.
+2. **Demo Mode Fallback:** If `data_processor.py` or a dataset CSV is not yet connected, the app runs seamlessly with generated mock repair data and displays a Demo Mode banner.
+3. **Upload CSV:** Use the sidebar file uploader to inspect any repair CSV immediately. Column variations (e.g., `category`/`product_category`, `problem`/`fault`/`issue`, `status`/`outcome`, `barrier`/`repair_barrier`, `date`/`year`) are normalized automatically.
