@@ -1,4 +1,5 @@
-# grout_bhar_denge
+# TechnicallyRepairable
+
 
 **Repairability Intelligence** — An interactive analytics dashboard for exploring electronics repair patterns, failure modes, repair outcomes, and systemic repair barriers.
 
